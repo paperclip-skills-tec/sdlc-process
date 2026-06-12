@@ -23,6 +23,7 @@ These are mandatory for every agent on every heartbeat involving code:
 * Feature branches: `feature/TEC-NNN-short-description`
 * Hotfix branches: `hotfix/TEC-NNN-short-description`
 * Commit messages include the Paperclip issue identifier (e.g., `TEC-123: add user export endpoint`)
+  * **Child/subtask issues:** when working on a subtask, your commit message MUST reference **your specific subtask identifier** — not only the parent's. QA's pre-pull verification checks for the child issue ID on the branch. Example (subtask TEC-5320 under parent TEC-5318, GitHub Issue #141): `test(integrations): add unit tests for integrations router (TEC-5318, TEC-5320, GH-141)`
 * PRs reference the Paperclip issue identifier in the title
 * Squash-merge preferred for clean history
 * Parallel development uses git worktrees for isolation

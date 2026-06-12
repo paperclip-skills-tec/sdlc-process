@@ -255,6 +255,7 @@ Once `GITHUB_SKILLS_TOKEN` is being injected, the carve-out no longer applies �
 * [ ] No secrets, credentials, or PII in code or commit history
 * [ ] **Client–server payload-shape verified** (required for Enhanced / Security / Critical tiers; recommended for Standard): any new or modified client component that fetches a server endpoint (wizard, picker, list-fetch, table) has EITHER (a) a contract test that uses the real route handler OR a fixture captured from it, OR (b) a Playwright smoke that exercises the component against the running server. Synthetic hand-rolled row shapes alone do NOT satisfy this gate. Motivation: [TEC-1001](/TEC/issues/TEC-1001) PR #16 column-alias mismatch passed unit tests but failed end-to-end.
 * [ ] **Pre-handoff branch + commit verification passed** (required for any code-implementation issue before PATCHing `in_progress → in_review`). Run the bash check in the **"Pre-handoff branch + commit verification"** section below; a failure means do NOT patch to `in_review`. Motivation: [TEC-1019](/TEC/issues/TEC-1019) — recurring failure where ICs handed off without committed work, costing QA a full review heartbeat on phantom changes.
+* [ ] **Pre-PR GitHub tracking issue verified** (required when PR body contains a `Closes #NNN` or `Closes owner/repo#NNN` reference): run the **Pre-PR GitHub tracking issue verification** check below before calling `gh pr create`. If the referenced issue does not exist, run the FR-11 creation workflow first and update the `github-issue` document before proceeding.
 * [ ] Checkpoint comment posted
 * [ ] PR description includes Paperclip issue link and AI tool disclosure
 
@@ -422,6 +423,48 @@ The check must not false-positive on legitimate hand-offs that don't have a code
 * **The issue's deliverable is a Paperclip artifact** (an approval, a comment with structured payload, an issue document) and the issue description does not call for code changes.
 
 If you are unsure whether a bypass applies, default to running the check. A false-fail is cheaper than a missed handoff.
+
+## Pre-PR GitHub tracking issue verification
+
+**When to run:** Before `gh pr create`, whenever the PR body contains a `Closes`, `Fixes`, or `Resolves` reference (case-insensitive).
+
+### The check
+
+```bash
+# Write the PR body to a temp file before calling gh pr create.
+# Then extract and verify the referenced GH issue exists.
+
+# Parse closing reference from the PR body (supports Closes/Fixes/Resolves, #NNN, owner/repo#NNN)
+CLOSES_LINE=$(grep -iE '^(Closes|Fixes|Resolves)[[:space:]]+' "$PR_BODY_FILE" | head -n1)
+
+if [ -n "$CLOSES_LINE" ]; then
+  # Cross-repo form: Closes owner/repo#NNN or full URL
+  if echo "$CLOSES_LINE" | grep -qE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+'; then
+    GH_REPO=$(echo "$CLOSES_LINE" | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?=#[0-9]+)' | head -n1)
+    GH_NUM=$(echo "$CLOSES_LINE" | grep -oE '[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#([0-9]+)' | grep -oE '[0-9]+$')
+    gh issue view "$GH_NUM" --repo "$GH_REPO" >/dev/null 2>&1 \
+      || { echo "FAIL: GH issue ${GH_REPO}#${GH_NUM} does not exist"; exit 1; }
+  else
+    # Same-repo form: Closes #NNN
+    GH_NUM=$(echo "$CLOSES_LINE" | grep -oE '#([0-9]+)' | tr -d '#')
+    gh issue view "$GH_NUM" >/dev/null 2>&1 \
+      || { echo "FAIL: GH issue #${GH_NUM} does not exist in current repo"; exit 1; }
+  fi
+  echo "PASS: GH tracking issue exists"
+fi
+```
+
+### On fail
+
+| Failure | Cause | Required action |
+|---------|-------|----------------|
+| `GH issue #NNN does not exist in current repo` | Wrong issue number or issue never created | Verify the number from the `github-issue` document on the Paperclip issue. If absent, run the FR-11 creation workflow (AGENTS.md) and store the URL via `PUT /api/issues/{issueId}/documents/github-issue` before creating the PR. |
+| `GH issue owner/repo#NNN does not exist` | Cross-repo reference points at non-existent issue | Same as above. Confirm the repo name matches the `github-issue` document URL. |
+
+### Bypass cases
+
+* PR body has no closing reference (e.g. the Paperclip issue is low priority, exempt from FR-11)
+* The referenced issue is in a private repo where `gh issue view` requires additional auth beyond `GITHUB_ISSUES_TOKEN` — note the bypass explicitly in the handoff comment
 
 ## Issue Lifecycle Closeout
 
